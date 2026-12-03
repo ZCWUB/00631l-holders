@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>00631L 集保戶追蹤｜元大台灣50正2 每週股權分散</title>
+<meta name="description" content="00631L 元大台灣50正2 每週集保戶股權分散追蹤：集保人數、各級距持股比例、千張大戶、每週增減熱度圖。資料來自臺灣集中保管結算所。">
+<meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23257de0'/%3E%3Cpath d='M7 23h4V15H7zm7 0h4V9h-4zm7 0h4V12h-4z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script>
+  // 在畫面出來前套用使用者選的外觀，避免閃一下
+  try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div class="brand">
+      <p class="eyebrow">集保戶股權分散 · 每週追蹤</p>
+      <h1><span class="ticker">00631L</span><span class="fund">元大台灣50正2</span></h1>
+      <p class="meta" id="meta">載入中…</p>
+    </div>
+    <div class="seg theme-switch" role="radiogroup" aria-label="外觀">
+      <button type="button" role="radio" data-theme-set="auto">自動</button>
+      <button type="button" role="radio" data-theme-set="light">淺色</button>
+      <button type="button" role="radio" data-theme-set="dark">深色</button>
+    </div>
+  </header>
+
+  <p class="summary" id="summary"></p>
+  <section class="kpis" id="kpis" aria-label="最新一週重點"></section>
+
+  <div class="filters">
+    <span class="filters-label" id="range-label">期間</span>
+    <div class="seg" id="range" role="radiogroup" aria-labelledby="range-label"></div>
+    <span class="filters-note" id="range-note"></span>
+  </div>
+
+  <section class="card" id="card-holders">
+    <header class="card-head">
+      <div>
+        <h2>集保人數與股價</h2>
+        <p class="sub">每週集保人數、與前一週相比的增減，以及當週收盤價。滑過圖表看每一週的數字。</p>
+      </div>
+      <div class="card-tools"><button type="button" class="ghost" data-table-toggle>表格</button></div>
+    </header>
+    <div class="chart" id="chart-holders"></div>
+  </section>
+
+  <section class="card" id="card-structure">
+    <header class="card-head">
+      <div>
+        <h2>籌碼結構：各級距持股比例</h2>
+        <p class="sub" id="structure-sub">每一柱是一週，切成六個持股級距，高度是該級距持有的張數占總張數的比例；千張大戶放在最底下，最好比較。</p>
+      </div>
+      <div class="card-tools"><button type="button" class="ghost" data-table-toggle>表格</button></div>
+    </header>
+    <div class="legend" id="legend-structure"></div>
+    <div class="chart" id="chart-structure"></div>
+  </section>
+
+  <section class="card" id="card-groups">
+    <header class="card-head">
+      <div>
+        <h2>各級距人數走勢</h2>
+        <p class="sub" id="groups-sub">每個級距各自一張小圖、各自的刻度，看誰在增加、誰在減少。滑過任一張，六張一起對到同一週。</p>
+      </div>
+      <div class="card-tools"><button type="button" class="ghost" data-table-toggle>表格</button></div>
+    </header>
+    <div class="chart" id="chart-groups"></div>
+  </section>
+
+  <section class="card" id="card-heat">
+    <header class="card-head">
+      <div>
+        <h2>每週增減熱度圖</h2>
+        <p class="sub" id="heat-sub">15 個集保級距 × 每週，顏色是與前一週相比的增減幅度。點一格可以在下方看那一週的明細。</p>
+      </div>
+      <div class="card-tools">
+        <div class="seg small" id="heat-mode" role="radiogroup" aria-label="熱度圖指標">
+          <button type="button" role="radio" data-v="p">人數</button>
+          <button type="button" role="radio" data-v="s">持股張數</button>
+        </div>
+        <button type="button" class="ghost" data-table-toggle>表格</button>
+      </div>
+    </header>
+    <div class="legend scale" id="legend-heat"></div>
+    <div class="chart" id="chart-heat"></div>
+  </section>
+
+  <section class="card" id="card-detail">
+    <header class="card-head">
+      <div>
+        <h2>單週分級明細</h2>
+        <p class="sub">集保結算所公布的 15 個級距。「約當市值」用當週收盤價換算，方便感受每個級距有多大。</p>
+      </div>
+      <div class="card-tools pickers">
+        <label>週次 <select id="detail-week"></select></label>
+        <label>比較 <select id="detail-base"></select></label>
+      </div>
+    </header>
+    <div class="table-wrap" id="detail"></div>
+  </section>
+
+  <section class="card" id="card-history">
+    <header class="card-head">
+      <div>
+        <h2>歷史明細</h2>
+        <p class="sub">最新的在最上面。分割前的總張數、平均張數與股價都已換算成分割後的單位。</p>
+      </div>
+      <div class="card-tools"><button type="button" class="ghost" id="download">下載 CSV</button></div>
+    </header>
+    <div class="table-wrap tall" id="history"></div>
+  </section>
+
+  <footer class="foot" id="foot">
+    <h2>資料與說明</h2>
+    <ul>
+      <li><b>集保資料</b>：臺灣集中保管結算所「集保戶股權分散表」，依<a href="https://data.gov.tw/license" rel="noopener">政府資料開放授權條款－第 1 版</a>使用。集保結算所每週公布一次（資料日期多為週五，遇假日提前），本站每週末自動更新。集保官網只能查最近一年，本站從 <span id="first-date"></span> 起逐週保存，之後會一直累積下去。</li>
+      <li><b>收盤價</b>：臺灣證券交易所每日收盤行情，取集保資料日當天（或之前最近一個交易日）的收盤價。</li>
+      <li id="split-note"></li>
+      <li><b>人數</b>是集保結算所以投資人歸戶後的人數。ETF 的大額持有人可能包含流動量提供者與法人，不一定是個人。</li>
+      <li>本站只整理公開資料，不構成任何投資建議；資料以集保結算所與證交所公告為準。</li>
+      <li>原始資料與程式：<a id="repo-link" href="https://github.com/ZCWUB/00631l-holders" rel="noopener">GitHub</a></li>
+    </ul>
+  </footer>
+</div>
+
+<div class="tooltip" id="tooltip" role="status" aria-live="polite" hidden></div>
+<script src="app.js" defer></script>
+</body>
+</html>

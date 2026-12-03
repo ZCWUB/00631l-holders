@@ -1,0 +1,88 @@
+name: 每週更新集保資料
+
+on:
+  schedule:
+    # 集保結算所每週公布一次（資料日期多為週五）。台灣時間週六 10:10、週日 10:10、
+    # 週一 18:10 各跑一次：晚公布也接得到，已經存過的週不會重複寫入。
+    - cron: "10 2 * * 6"
+    - cron: "10 2 * * 0"
+    - cron: "10 10 * * 1"
+  # 改了程式或網頁就重新建置並發佈；忽略 data/，否則工作流程自己 commit 資料會觸發自己
+  push:
+    branches: [main]
+    paths-ignore:
+      - "data/**"
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: weekly-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      # 抓不到（來源暫時故障、擋國外 IP）就沿用 repo 裡已有的資料，網站照樣發佈
+      - name: 抓集保戶股權分散表
+        continue-on-error: true
+        working-directory: scripts
+        run: python fetch_tdcc.py
+
+      - name: 抓收盤價
+        continue-on-error: true
+        working-directory: scripts
+        run: python fetch_prices.py
+
+      # 這一步不能 continue-on-error：網站資料產不出來就真的壞了，要讓它紅燈
+      - name: 產生網站資料
+        working-directory: scripts
+        run: python build_site.py
+
+      # 集保官網只保留一年，舊的週只存在這個 repo 裡，所以每週都要存回去
+      - name: 把新資料存回 repo
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --staged --quiet && exit 0
+          git commit -m "資料更新 $(TZ=Asia/Taipei date '+%Y-%m-%d')"
+          for i in 1 2 3; do
+            git pull --rebase --autostash && git push && exit 0
+            sleep 5
+          done
+          echo "推不上去（期間有別的 commit），資料下次再存"
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+
+      # 產物索引偶爾比上傳慢一拍，deploy 會說找不到 github-pages，等一下再試一次就好
+      - uses: actions/deploy-pages@v4
+        id: deploy
+        continue-on-error: true
+      - name: 等產物索引同步
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+      - uses: actions/deploy-pages@v4
+        id: deploy2
+        if: steps.deploy.outcome == 'failure'
