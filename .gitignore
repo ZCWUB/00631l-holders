@@ -4,3 +4,5 @@ __pycache__/
 
 # 網站資料是 build_site.py 的產物；GitHub Pages 是由 Actions 重建後上傳 web/，不需要進版控
 web/data.json
+web/index.json
+web/s/

@@ -75,7 +75,51 @@ body {
 a { color: var(--series-1); text-underline-offset: 2px; }
 .page { max-width: 1120px; margin: 0 auto; padding: 32px 20px 56px; }
 
+/* ---------- 頂列：站名、搜尋、外觀 ---------- */
+.bar { display: flex; align-items: center; gap: 16px; margin-bottom: 26px; }
+.site { font-weight: 700; font-size: 15px; color: var(--text-1); text-decoration: none; white-space: nowrap; }
+.search { position: relative; flex: 1; max-width: 520px; }
+.search input {
+  width: 100%; font: inherit; font-size: 15px; color: var(--text-1);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  padding: 10px 40px 10px 40px; box-shadow: var(--shadow); outline: none;
+  -webkit-appearance: none; appearance: none;
+}
+.search input::-webkit-search-cancel-button { display: none; }
+.search input:focus { border-color: var(--series-1); box-shadow: 0 0 0 3px color-mix(in srgb, var(--series-1) 22%, transparent); }
+.search-icon { position: absolute; left: 14px; top: 50%; width: 17px; height: 17px; transform: translateY(-50%); fill: none; stroke: var(--text-2); stroke-width: 1.8; stroke-linecap: round; pointer-events: none; }
+.search kbd {
+  position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+  font: 12px var(--font); color: var(--text-2); border: 1px solid var(--border); border-radius: 5px; padding: 0 6px; pointer-events: none;
+}
+.search input:focus ~ kbd { display: none; }
+.q-list {
+  position: absolute; z-index: 40; left: 0; right: 0; top: calc(100% + 6px); margin: 0; padding: 6px; list-style: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.16); max-height: min(70vh, 480px); overflow: auto;
+}
+.q-list .q-sec { padding: 8px 10px 4px; font-size: 12px; color: var(--text-2); }
+.q-list .q-item {
+  display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  padding: 8px 10px; border-radius: 8px; cursor: pointer;
+}
+.q-list .q-item[aria-selected="true"] { background: var(--wash); }
+.q-code { font-weight: 650; font-variant-numeric: tabular-nums; }
+.q-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-name .tag { margin-left: 6px; font-size: 11px; color: var(--text-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+.q-meta { font-size: 12px; color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.q-empty { padding: 14px 10px; color: var(--text-2); font-size: 13px; }
+mark { background: color-mix(in srgb, var(--series-1) 22%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+
 .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.mkt { font-size: 13px; font-weight: 500; color: var(--text-2); border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; align-self: center; }
+.mkt:empty { display: none; }
+.notice {
+  margin: 20px 0 0; padding: 10px 14px; border-radius: 10px; font-size: 13px; color: var(--text-1);
+  background: color-mix(in srgb, var(--series-1) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--series-1) 28%, transparent);
+}
+.empty { padding: 28px 8px; text-align: center; color: var(--text-2); font-size: 13px; }
+.page.loading .chart, .page.loading .kpis, .page.loading .summary, .page.loading .table-wrap { opacity: 0.45; transition: opacity 0.15s; }
 .eyebrow { margin: 0 0 6px; color: var(--text-2); font-size: 13px; letter-spacing: 0.06em; }
 h1 { margin: 0; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; font-size: 32px; line-height: 1.2; font-weight: 700; }
 .ticker {
@@ -250,9 +294,13 @@ td.muted, .muted { color: var(--text-2); }
   .multiples { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
-  .page { padding: 20px 14px 40px; }
+  .page { padding: 16px 14px 40px; }
+  .bar { flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+  .search { order: 3; flex-basis: 100%; max-width: none; }
+  .search kbd { display: none; }
+  .bar .theme-switch { margin-left: auto; }
+  .q-list .q-item { grid-template-columns: 60px minmax(0, 1fr) auto; }
   h1 { font-size: 24px; }
-  .top { flex-direction: column; }
   .tile.hero .value { font-size: 44px; }
   .tile .value { font-size: 22px; }
   .card { padding: 16px 14px 14px; border-radius: 14px; }

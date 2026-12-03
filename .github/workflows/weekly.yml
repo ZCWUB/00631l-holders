@@ -2,10 +2,11 @@ name: 每週更新集保資料
 
 on:
   schedule:
-    # 集保結算所每週公布一次（資料日期多為週五）。台灣時間週六 10:10、週日 10:10、
-    # 週一 18:10 各跑一次：晚公布也接得到，已經存過的週不會重複寫入。
-    - cron: "10 2 * * 6"
-    - cron: "10 2 * * 0"
+    # 每天台灣時間 10:10 跑一次。集保結算所每週公布一次（資料日期多為週五），
+    # 週末那幾次會抓到新的一週；其他天用來替還沒有一年歷史的股票排隊回補。
+    # 已經存過的週不會重複寫入，回補完了就只剩抓最新一週，幾十秒就結束。
+    - cron: "10 2 * * *"
+    # 週一 18:10 再跑一次，集保晚公布也接得到
     - cron: "10 10 * * 1"
   # 改了程式或網頁就重新建置並發佈；忽略 data/，否則工作流程自己 commit 資料會觸發自己
   push:
@@ -14,6 +15,11 @@ on:
       - "data/**"
       - "README.md"
   workflow_dispatch:
+    inputs:
+      backfill_minutes:
+        description: 回補一年歷史最多跑幾分鐘（0 = 不回補；上限 330）
+        type: number
+        default: 120
 
 permissions:
   contents: write
@@ -27,6 +33,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 355
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url }}
@@ -40,11 +47,36 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: 設定 git 身分
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
       # 抓不到（來源暫時故障、擋國外 IP）就沿用 repo 裡已有的資料，網站照樣發佈
-      - name: 抓集保戶股權分散表
+      - name: 抓最新一週集保資料（全部股票）
         continue-on-error: true
         working-directory: scripts
         run: python fetch_tdcc.py
+
+      # 歷史週只能一檔一週地向集保官網查，排隊慢慢補；每 50 分鐘先存一次，中途被停掉也不會白做
+      - name: 回補一年歷史
+        if: github.event_name != 'push'
+        continue-on-error: true
+        working-directory: scripts
+        env:
+          # format() 讓手動輸入的 0 保持 '0'（不然 0 || 120 會變成 120）
+          MINUTES: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.backfill_minutes) || '120' }}
+        run: |
+          left=${MINUTES%.*}
+          if [ "$left" -gt 330 ]; then left=330; fi
+          log="$RUNNER_TEMP/backfill.log"
+          while [ "$left" -gt 0 ]; do
+            chunk=$(( left < 50 ? left : 50 ))
+            python -u fetch_tdcc.py --no-latest --backfill "$chunk" | tee "$log" || true
+            bash save_data.sh "回補歷史 $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M')"
+            grep -qE '全部都補完了|連續失敗|佇列還剩 0 檔' "$log" && break
+            left=$(( left - chunk ))
+          done
 
       - name: 抓收盤價
         continue-on-error: true
@@ -56,20 +88,9 @@ jobs:
         working-directory: scripts
         run: python build_site.py
 
-      # 集保官網只保留一年，舊的週只存在這個 repo 裡，所以每週都要存回去
       - name: 把新資料存回 repo
         continue-on-error: true
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data
-          git diff --staged --quiet && exit 0
-          git commit -m "資料更新 $(TZ=Asia/Taipei date '+%Y-%m-%d')"
-          for i in 1 2 3; do
-            git pull --rebase --autostash && git push && exit 0
-            sleep 5
-          done
-          echo "推不上去（期間有別的 commit），資料下次再存"
+        run: bash scripts/save_data.sh "資料更新 $(TZ=Asia/Taipei date '+%Y-%m-%d')"
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

@@ -61,23 +61,11 @@
   const md = (d) => { const [, m, dd] = d.split("-"); return `${+m}/${+dd}`; };
 
   // ---------- 資料 ----------
-  let D;
-  try {
-    const r = await fetch("data.json", { cache: "no-cache" });
-    if (!r.ok) throw new Error(r.status);
-    D = await r.json();
-  } catch (e) {
-    $("#meta").textContent = "";
-    $("#summary").textContent = "資料載入失敗，請稍後重新整理。";
-    return;
-  }
-
   function levelLabel(lo, hi) {
     if (lo <= 1) return "不足 1 張";
     const a = fmt((lo - 1) / 1000);
     return hi == null ? `${a} 張以上` : `${a}–${fmt(hi / 1000)} 張`;
   }
-  const LV = D.levels.map(([lo, hi], i) => ({ i, lo, hi, label: levelLabel(lo, hi) }));
 
   // 六個級距群組（索引是 0 起算的集保級距）
   const GROUPS = [
@@ -93,57 +81,74 @@
   GROUPS.forEach((g, gi) => g.lv.forEach((k) => (lvGroup[k] = gi)));
   const sum = (a) => a.reduce((s, v) => s + v, 0);
 
-  const W = D.weeks.map((w, i) => {
-    const lots = (w.ts * w.f) / 1000; // 總張數，換成現在的單位
-    const gp = GROUPS.map((g) => sum(g.lv.map((k) => w.p[k])));
-    const gs = GROUPS.map((g) => sum(g.lv.map((k) => w.s[k])));
-    const gpct = gs.map((s) => (s / w.ts) * 100);
-    return {
-      i, d: w.d, t: Date.parse(w.d + "T00:00:00Z"), f: w.f, tp: w.tp, ts: w.ts, adj: w.adj,
-      lots, avg: lots / w.tp, close: w.c != null ? w.c / w.pf : null, cd: w.cd, raw: w,
-      p: w.p, s: w.s, gp, gs, gpct,
-      k1pct: gpct[5], k1n: gp[5], b4pct: gpct[4] + gpct[5], b4n: gp[4] + gp[5],
-    };
-  });
-  W.forEach((w, i) => {
-    const p = W[i - 1] || null;
-    w.prev = p;
-    w.cmp = p && p.f === w.f ? p : null; // 級距可比的前一週（跨分割就不可比）
-    w.dtp = p ? w.tp - p.tp : null;
-    w.dclose = p && p.close && w.close ? w.close / p.close - 1 : null;
-  });
-  const L = W[W.length - 1];
-  const curF = L.f;
-  const firstCmp = W.findIndex((w) => w.f === curF);
-  const split = (D.splits || [])
-    .map((s) => ({ ...s, t: Date.parse(s.date + "T00:00:00Z") }))
-    .filter((s) => s.t > W[0].t && s.t <= L.t)
-    .pop();
+  // 目前這檔股票的資料（換股票時整組換掉）
+  let D, LV, W, L, curF, firstCmp, breaks, split, presets;
+  const state = { range: "all", heat: "p", pick: 0, base: "prev", tables: new Set() };
+  {
+    const r = new URLSearchParams(location.hash.slice(1)).get("r");
+    if (r) state.range = r;
+  }
 
-  // ---------- 期間 ----------
-  const lastT = L.t;
-  const presets = [
-    { k: "3m", label: "近 3 個月", from: lastT - 13 * 7 * DAY + 1 },
-    { k: "6m", label: "近半年", from: lastT - 26 * 7 * DAY + 1 },
-  ];
-  if (lastT - W[0].t > 400 * DAY) presets.push({ k: "1y", label: "近 1 年", from: lastT - 52 * 7 * DAY + 1 });
-  if (split) presets.push({ k: "split", label: "分割後", from: split.t });
-  presets.push({ k: "all", label: "全部", from: -Infinity });
+  const ratioText = (r) => fx(r, Number.isInteger(r) ? 0 : 2);
+  function breakLabel(b) {
+    const r = b.ratio;
+    let t;
+    if (r >= 1) t = Number.isInteger(r) ? `1 拆 ${r}` : `股本 ×${ratioText(r)}`;
+    else {
+      const inv = 1 / r;
+      t = Math.abs(inv - Math.round(inv)) < 1e-4 ? `${Math.round(inv)} 合 1` : `股本 ×${ratioText(r)}`;
+    }
+    return (b.est ? "約 " : "") + t;
+  }
 
-  const state = {
-    range: "all",
-    heat: "p",
-    pick: W.length - 1,
-    base: "prev",
-    tables: new Set(),
-  };
-  const hashRange = new URLSearchParams(location.hash.slice(1)).get("r");
-  if (presets.some((p) => p.k === hashRange)) state.range = hashRange;
+  function setData(doc) {
+    D = doc;
+    LV = D.levels.map(([lo, hi], i) => ({ i, lo, hi, label: levelLabel(lo, hi) }));
+    W = D.weeks.map((w, i) => {
+      const lots = (w.ts * w.f) / 1000; // 總張數，換成現在的單位
+      const gp = GROUPS.map((g) => sum(g.lv.map((k) => w.p[k])));
+      const gs = GROUPS.map((g) => sum(g.lv.map((k) => w.s[k])));
+      const gpct = gs.map((s) => (s / w.ts) * 100);
+      return {
+        i, d: w.d, t: Date.parse(w.d + "T00:00:00Z"), f: w.f, tp: w.tp, ts: w.ts, adj: w.adj,
+        lots, avg: lots / w.tp, close: w.c != null ? w.c / w.pf : null, cd: w.cd, raw: w,
+        p: w.p, s: w.s, gp, gs, gpct,
+        k1pct: gpct[5], k1n: gp[5], b4pct: gpct[4] + gpct[5], b4n: gp[4] + gp[5],
+      };
+    });
+    W.forEach((w, i) => {
+      const p = W[i - 1] || null;
+      w.prev = p;
+      w.cmp = p && p.f === w.f ? p : null; // 級距可比的前一週（跨股本變動就不可比）
+      w.dtp = p ? w.tp - p.tp : null;
+      w.dclose = p && p.close && w.close ? w.close / p.close - 1 : null;
+    });
+    L = W[W.length - 1];
+    curF = L.f;
+    firstCmp = W.findIndex((w) => w.f === curF);
+    breaks = (D.splits || [])
+      .map((s) => ({ ...s, t: Date.parse(s.date + "T00:00:00Z") }))
+      .filter((s) => s.t > W[0].t && s.t <= L.t + 7 * DAY);
+    split = breaks[breaks.length - 1] || null;
+
+    const lastT = L.t;
+    presets = [
+      { k: "3m", label: "近 3 個月", from: lastT - 13 * 7 * DAY + 1 },
+      { k: "6m", label: "近半年", from: lastT - 26 * 7 * DAY + 1 },
+    ];
+    if (lastT - W[0].t > 400 * DAY) presets.push({ k: "1y", label: "近 1 年", from: lastT - 52 * 7 * DAY + 1 });
+    if (split) presets.push({ k: "split", label: split.ratio >= 1 ? "分割後" : "股本變動後", from: split.t });
+    presets.push({ k: "all", label: "全部", from: -Infinity });
+    if (!presets.some((p) => p.k === state.range)) state.range = "all";
+    state.pick = W.length - 1;
+  }
 
   const rangeWeeks = () => {
     const p = presets.find((p) => p.k === state.range);
     return W.filter((w) => w.t >= p.from);
   };
+  const emptyState = (host, text) => host.replaceChildren(el("p", { class: "empty", text }));
+  const needMore = (n) => `目前只有 ${n} 週資料，至少要兩週才畫得出走勢。歷史回補中，或等每週末自動累積。`;
 
   // ---------- 提示框 ----------
   const tip = $("#tooltip");
@@ -277,10 +282,12 @@
   const zeroAt = (svg) => svg.querySelector(":scope > .baseline");
 
   function splitMark(P, x, withLabel) {
-    if (!split || split.t < x.t0 || split.t > x.t1) return;
-    const px = Math.round(x(split.t)) + 0.5;
-    sv("line", { class: "split-line", x1: px, x2: px, y1: P.plot.t - 6, y2: P.plot.b }, P.gMarks);
-    if (withLabel) stext(P.svg, px + 5, P.plot.t + 4, `${md(split.date)} 1 拆 ${split.ratio}`, { class: "split-label" });
+    for (const b of breaks) {
+      if (b.t < x.t0 || b.t > x.t1) continue;
+      const px = Math.round(x(b.t)) + 0.5;
+      sv("line", { class: "split-line", x1: px, x2: px, y1: P.plot.t - 6, y2: P.plot.b }, P.gMarks);
+      if (withLabel) stext(P.svg, px + 5, P.plot.t + 4, `${md(b.date)} ${breakLabel(b)}`, { class: "split-label" });
+    }
   }
 
   function endDot(P, cx, cy, color, r = 4) {
@@ -341,17 +348,30 @@
 
   // ---------- 標頭、摘要、重點數字 ----------
   function renderHeader() {
+    $("#ticker").textContent = D.stock;
+    $("#fund").textContent = D.name;
+    $("#mkt").textContent = D.market || "";
     $("#meta").replaceChildren(
       "資料日期 ", el("b", { text: `${dText(L.d)}（${dow(L.d)}）` }),
       ` · 共 ${W.length} 週（${dText(W[0].d)} 起） · 每週末自動更新 · 頁面產生於 ${D.generated.slice(0, 16).replace("T", " ").replace(/-/g, "/")}`);
-    $("#first-date").textContent = dText(W[0].d);
     const sn = $("#split-note");
-    if (split) {
-      sn.replaceChildren(el("b", { text: `1 拆 ${split.ratio} 分割` }),
-        `：${D.stock} 自 ${dText(split.date)} 起以 1 拆 ${split.ratio} 後的單位恢復交易。為了前後可比，分割前的總張數、平均張數已乘以 ${split.ratio}，股價已除以 ${split.ratio}。` +
-        `但集保級距是依當時持有的股數劃分的（分割前的 1 張等於現在的 ${split.ratio} 張），換算不回來，所以級距相關的圖表只從分割後（${dText(W[firstCmp].d)}）開始。`);
-    } else sn.remove();
-    document.title = `${D.stock} 集保戶追蹤｜${D.name} 每週股權分散`;
+    if (breaks.length) {
+      const b = split;
+      const how = b.est ? "（比例由集保總股數與股價推估）" : "";
+      sn.hidden = false;
+      sn.replaceChildren(el("b", { text: "股本變動" }),
+        `：${D.stock} 在 ${breaks.map((x) => `${dText(x.date)}（${breakLabel(x)}）`).join("、")} 有分割、合併或減資${how}。` +
+        `為了前後可比，變動前的總張數、平均張數已換算成現在的單位，股價也做了同倍數的換算。` +
+        `但集保級距是依當時持有的股數劃分的，換算不回來，所以級距相關的圖表只從 ${dText(W[firstCmp].d)} 開始。`);
+    } else sn.hidden = true;
+    const nt = $("#notice");
+    const bf = D.backfill || {};
+    if (!bf.done) {
+      nt.hidden = false;
+      nt.textContent = `這檔的一年歷史還在排隊回補${bf.pos ? `（第 ${fmt(bf.pos)} 位）` : ""}，目前有 ${W.length} 週資料。` +
+        "集保的整批資料只有最新一週，更早的要一週一週向集保官網查，每週末會自動補一批。";
+    } else nt.hidden = true;
+    document.title = `${D.stock} ${D.name} 集保戶追蹤｜每週股權分散`;
   }
 
   function renderSummary() {
@@ -458,7 +478,7 @@
       type: "button", role: "radio", "aria-checked": String(p.k === state.range), text: p.label,
       onclick: () => {
         state.range = p.k;
-        history.replaceState(null, "", p.k === "all" ? location.pathname + location.search : "#r=" + p.k);
+        history.replaceState(null, "", hashFor(D.stock));
         renderFilters();
         renderCharts();
       },
@@ -502,6 +522,7 @@
           w.close != null ? fx(w.close, 2) : "—", w.dclose != null ? deltaSpan(w.dclose, spct(w.dclose)) : "—"]));
       return;
     }
+    if (weeks.length < 2) return emptyState(host, needMore(weeks.length));
     host.replaceChildren();
     const width = host.clientWidth;
     const narrow = width < 520;
@@ -531,7 +552,7 @@
     if (lw.dtp != null) stext(P2.svg, x(lw.t) + bw / 2 + 6, P2.y(lw.dtp), sfmt(lw.dtp), { class: "end-label", "dominant-baseline": "middle" });
 
     // 收盤價
-    const P3 = panel(host, { width, height: narrow ? 140 : 160, m: { ...m, t: 28, b: 28 }, values: weeks.map((w) => w.close), zero: false, ticks: 3, title: split && weeks[0].t < split.t ? `收盤價（元，分割前已除以 ${split.ratio}）` : "收盤價（元）", label: "收盤價走勢" });
+    const P3 = panel(host, { width, height: narrow ? 140 : 160, m: { ...m, t: 28, b: 28 }, values: weeks.map((w) => w.close), zero: false, ticks: 3, title: breaks.some((b) => b.t > weeks[0].t) ? "收盤價（元，股本變動前已換算）" : "收盤價（元）", label: "收盤價走勢" });
     const pp = weeks.map((w) => (w.close != null ? [x(w.t), P3.y(w.close)] : null));
     sv("path", { d: linePath(pp), fill: "none", style: "stroke:var(--series-2);stroke-width:2;stroke-linejoin:round;stroke-linecap:round" }, P3.gMarks);
     const lpp = pp[pp.length - 1];
@@ -564,7 +585,7 @@
         if (w.close != null) rows.push({ key: "var(--series-2)", v: fx(w.close, 2), d: w.dclose != null ? spct(w.dclose) : null, dc: w.dclose, n: "收盤價" });
         rows.push({ v: fmt(w.lots), n: "集保總張數" });
         return tipBody(`${dText(w.d)}（${dow(w.d)}）`, w.prev ? `較 ${md(w.prev.d)}` : "", rows,
-          w.f !== curF ? `分割前：股價已除以 ${w.f}、張數已乘以 ${w.f}` : (w.prev && w.prev.f !== w.f ? "與分割前一週相比" : null));
+          w.f !== curF ? `股本變動前：張數已 ×${ratioText(w.f)}、股價已 ÷${ratioText(w.f)}` : (w.prev && w.prev.f !== w.f ? "與股本變動前一週相比" : null));
       },
     });
   }
@@ -574,7 +595,7 @@
     const sub = $(id);
     sub.querySelector(".note")?.remove();
     if (split && weeks.length && weeks[0].f !== curF)
-      sub.append(el("span", { class: "note", text: ` 分割前的級距單位不同，此圖從 ${dText(W[firstCmp + (extra || 0)].d)} 開始。` }));
+      sub.append(el("span", { class: "note", text: ` 股本變動前的級距不能直接比較，此圖從 ${dText(W[Math.min(W.length - 1, firstCmp + (extra || 0))].d)} 開始。` }));
   }
 
   function renderLegend() {
@@ -598,8 +619,8 @@
         weeks.slice().reverse().map((w) => [dText(w.d), ...w.gpct.map((v) => fx(v, 2) + "%")]));
       return;
     }
+    if (!weeks.length) return emptyState(host, "沒有可畫的週。");
     host.replaceChildren();
-    if (!weeks.length) return;
     const width = host.clientWidth;
     const narrow = width < 520;
     const m = { l: 44, r: narrow ? 46 : 58, t: 10, b: 28 };
@@ -681,8 +702,8 @@
         weeks.slice().reverse().map((w) => [dText(w.d), ...w.gp.map(fmt)]));
       return;
     }
+    if (weeks.length < 2) return emptyState(host, needMore(weeks.length));
     host.replaceChildren();
-    if (!weeks.length) return;
     const grid = el("div", { class: "multiples" });
     host.append(grid);
     const cells = GROUPS.map((g, gi) => {
@@ -765,8 +786,8 @@
         cols.slice().reverse().map((w) => [dText(w.d), ...LV.map((l) => { const h = heatVal(w, l.i, mode); return isFinite(h.r) ? spct(h.r, 1) : "新增"; })]));
       return;
     }
+    if (!cols.length) return emptyState(host, needMore(all.filter((w) => w.f === curF).length));
     host.replaceChildren();
-    if (!cols.length) return;
     const width = host.clientWidth;
     const narrow = width < 520;
     const m = { l: narrow ? 66 : 80, r: 4, t: 2, b: 26 };
@@ -984,14 +1005,180 @@
   $("#detail-base").addEventListener("change", (e) => { state.base = e.target.value; renderDetail(); });
   $("#download").addEventListener("click", downloadCsv);
 
+  // ---------- 載入與切換股票 ----------
+  let IDX = null; // { default, latest, stocks: [[代號, 名稱, 市場, 人數, 週增減, 週數]] }
+  const page = $(".page");
+  const DEFAULT = "00631L";
+  function hashFor(code) {
+    const p = new URLSearchParams();
+    if (code && code !== (IDX?.default || DEFAULT)) p.set("s", code);
+    if (state.range !== "all") p.set("r", state.range);
+    const h = p.toString();
+    return h ? "#" + h : location.pathname + location.search;
+  }
+  const wantedCode = () => (new URLSearchParams(location.hash.slice(1)).get("s") || IDX?.default || DEFAULT).toUpperCase();
+
+  function renderStock() {
+    renderHeader();
+    renderSummary();
+    renderKpis();
+    renderFilters();
+    renderCharts();
+    renderDetail();
+  }
+
+  let loadSeq = 0;
+  async function loadStock(code) {
+    const seq = ++loadSeq;
+    page.classList.add("loading");
+    try {
+      const r = await fetch(`s/${encodeURIComponent(code)}.json`, { cache: "no-cache" });
+      if (!r.ok) throw new Error(r.status);
+      const doc = await r.json();
+      if (seq !== loadSeq) return; // 使用者已經又換了別檔
+      setData(doc);
+      renderStock();
+      remember(code);
+    } catch (e) {
+      if (seq !== loadSeq) return;
+      if (!D) {
+        if (code !== (IDX?.default || DEFAULT)) return loadStock(IDX?.default || DEFAULT);
+        $("#fund").textContent = "";
+        $("#summary").textContent = "資料載入失敗，請稍後重新整理。";
+      } else {
+        const nt = $("#notice");
+        nt.hidden = false;
+        nt.textContent = `找不到「${code}」的集保資料（只收錄上市、上櫃股票與 ETF）。`;
+      }
+    } finally {
+      if (seq === loadSeq) page.classList.remove("loading");
+    }
+  }
+  window.addEventListener("hashchange", () => {
+    const c = wantedCode();
+    if (!D || c !== D.stock) loadStock(c);
+  });
+
+  // ---------- 搜尋 ----------
+  const q = $("#q"), qList = $("#q-list");
+  let qItems = [], qActive = -1;
+  const RECENT_KEY = "recent";
+  function recent() { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch (e) { return []; } }
+  function remember(code) {
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify([code, ...recent().filter((c) => c !== code)].slice(0, 6))); } catch (e) {}
+  }
+  const byCode = new Map();
+  function search(text) {
+    const s = text.trim().toUpperCase();
+    const out = [];
+    for (const x of IDX.stocks) {
+      const code = x[0], name = x[1].toUpperCase();
+      let score;
+      if (code === s) score = 0;
+      else if (name === s) score = 1;
+      else if (code.startsWith(s)) score = 2;
+      else if (name.startsWith(s)) score = 3;
+      else if (name.includes(s)) score = 4;
+      else if (code.includes(s)) score = 5;
+      else continue;
+      out.push([score, x]);
+    }
+    out.sort((a, b) => a[0] - b[0] || b[1][3] - a[1][3]); // 同分時集保人數多的在前
+    return out.slice(0, 12).map((o) => o[1]);
+  }
+  function highlight(str, needle) {
+    const i = needle ? str.toUpperCase().indexOf(needle.toUpperCase()) : -1;
+    if (i < 0) return [str];
+    return [str.slice(0, i), el("mark", { text: str.slice(i, i + needle.length) }), str.slice(i + needle.length)];
+  }
+  function renderList() {
+    if (!IDX) return;
+    const text = q.value.trim();
+    const sections = [];
+    if (text) sections.push(["", search(text)]);
+    else {
+      const rc = recent().map((c) => byCode.get(c)).filter(Boolean);
+      if (rc.length) sections.push(["最近看過", rc]);
+      sections.push(["集保人數最多", IDX.stocks.filter((x) => !rc.includes(x)).slice(0, rc.length ? 6 : 10)]);
+    }
+    qItems = [];
+    const nodes = [];
+    for (const [title, list] of sections) {
+      if (title) nodes.push(el("li", { class: "q-sec", role: "presentation", text: title }));
+      for (const x of list) {
+        const idx = qItems.length;
+        qItems.push(x[0]);
+        const meta = x[5] < 4 ? `${fmt(x[3])} 人 · ${x[5]} 週` : `${fmt(x[3])} 人`;
+        nodes.push(el("li", {
+          class: "q-item", role: "option", id: `q-opt-${idx}`, "aria-selected": "false",
+          onpointerdown: (e) => { e.preventDefault(); choose(x[0]); },
+          onpointermove: () => setActive(idx),
+        },
+          el("span", { class: "q-code" }, ...highlight(x[0], text)),
+          el("span", { class: "q-name" }, ...highlight(x[1], text), el("span", { class: "tag", text: x[2] })),
+          el("span", { class: "q-meta", text: meta })));
+      }
+    }
+    if (!qItems.length) nodes.push(el("li", { class: "q-empty", role: "presentation", text: `找不到「${text}」。可以輸入代號（2330）或名稱（台積電）。` }));
+    qList.replaceChildren(...nodes);
+    qList.hidden = false;
+    q.setAttribute("aria-expanded", "true");
+    setActive(text && qItems.length ? 0 : -1);
+  }
+  function setActive(i) {
+    qActive = i;
+    qList.querySelectorAll(".q-item").forEach((n, j) => n.setAttribute("aria-selected", String(j === i)));
+    const n = i >= 0 ? $(`#q-opt-${i}`) : null;
+    if (n) { q.setAttribute("aria-activedescendant", n.id); n.scrollIntoView({ block: "nearest" }); }
+    else q.removeAttribute("aria-activedescendant");
+  }
+  function closeList() {
+    qList.hidden = true;
+    q.setAttribute("aria-expanded", "false");
+    qActive = -1;
+  }
+  function choose(code) {
+    closeList();
+    q.value = "";
+    q.blur();
+    if (D && code === D.stock) return;
+    const p = new URLSearchParams({ s: code });
+    if (state.range !== "all") p.set("r", state.range);
+    location.hash = p.toString(); // 由 hashchange 載入，瀏覽器上一頁也能回到前一檔
+  }
+  q.addEventListener("focus", renderList);
+  q.addEventListener("input", renderList);
+  q.addEventListener("blur", () => setTimeout(closeList, 120));
+  q.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (qList.hidden) renderList();
+      const n = qItems.length;
+      if (n) setActive(((qActive < 0 ? (e.key === "ArrowDown" ? -1 : 0) : qActive) + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
+      e.preventDefault();
+    } else if (e.key === "Enter") {
+      const code = qItems[qActive >= 0 ? qActive : 0];
+      if (code) choose(code);
+      e.preventDefault();
+    } else if (e.key === "Escape") {
+      closeList();
+      q.blur();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "/" && !e.ctrlKey && !e.metaKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || "")) {
+      e.preventDefault();
+      q.focus();
+    }
+  });
+
   initTheme();
-  renderHeader();
-  renderSummary();
-  renderKpis();
   renderLegend();
-  renderFilters();
-  renderCharts();
-  renderDetail();
+  fetch("index.json", { cache: "no-cache" }).then((r) => r.json()).then((j) => {
+    IDX = j;
+    for (const x of j.stocks) byCode.set(x[0], x);
+    if (document.activeElement === q) renderList();
+  }).catch(() => { q.placeholder = "搜尋清單載入失敗"; });
+  await loadStock(wantedCode());
 
   let lastW = $(".page").clientWidth, timer = 0;
   new ResizeObserver(() => {
@@ -999,6 +1186,6 @@
     if (w === lastW) return;
     lastW = w;
     clearTimeout(timer);
-    timer = setTimeout(() => { renderKpis(); renderCharts(); }, 120);
+    timer = setTimeout(() => { if (D) { renderKpis(); renderCharts(); } }, 120);
   }).observe($(".page"));
 })();

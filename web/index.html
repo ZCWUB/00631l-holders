@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>00631L 集保戶追蹤｜元大台灣50正2 每週股權分散</title>
-<meta name="description" content="00631L 元大台灣50正2 每週集保戶股權分散追蹤：集保人數、各級距持股比例、千張大戶、每週增減熱度圖。資料來自臺灣集中保管結算所。">
+<title>集保戶追蹤｜上市櫃每週股權分散</title>
+<meta name="description" content="全部上市櫃股票與 ETF 的每週集保戶股權分散追蹤：集保人數、各級距持股比例、千張大戶、每週增減熱度圖。資料來自臺灣集中保管結算所。">
 <meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23257de0'/%3E%3Cpath d='M7 23h4V15H7zm7 0h4V9h-4zm7 0h4V12h-4z' fill='%23fff'/%3E%3C/svg%3E">
@@ -16,19 +16,30 @@
 </head>
 <body>
 <div class="page">
-  <header class="top">
-    <div class="brand">
-      <p class="eyebrow">集保戶股權分散 · 每週追蹤</p>
-      <h1><span class="ticker">00631L</span><span class="fund">元大台灣50正2</span></h1>
-      <p class="meta" id="meta">載入中…</p>
+  <nav class="bar">
+    <a class="site" href="./" aria-label="集保戶追蹤首頁">集保戶追蹤</a>
+    <div class="search" role="search">
+      <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="q" type="search" placeholder="搜尋代號或名稱，例如 2330、台積電、0050" autocomplete="off" spellcheck="false"
+        role="combobox" aria-label="搜尋股票" aria-expanded="false" aria-controls="q-list" aria-autocomplete="list">
+      <kbd aria-hidden="true">/</kbd>
+      <ul id="q-list" class="q-list" role="listbox" aria-label="搜尋結果" hidden></ul>
     </div>
     <div class="seg theme-switch" role="radiogroup" aria-label="外觀">
       <button type="button" role="radio" data-theme-set="auto">自動</button>
       <button type="button" role="radio" data-theme-set="light">淺色</button>
       <button type="button" role="radio" data-theme-set="dark">深色</button>
     </div>
+  </nav>
+
+  <header class="top">
+    <div class="brand">
+      <h1><span class="ticker" id="ticker">　</span><span class="fund" id="fund">載入中…</span><span class="mkt" id="mkt"></span></h1>
+      <p class="meta" id="meta"></p>
+    </div>
   </header>
 
+  <p class="notice" id="notice" hidden></p>
   <p class="summary" id="summary"></p>
   <section class="kpis" id="kpis" aria-label="最新一週重點"></section>
 
@@ -108,7 +119,7 @@
     <header class="card-head">
       <div>
         <h2>歷史明細</h2>
-        <p class="sub">最新的在最上面。分割前的總張數、平均張數與股價都已換算成分割後的單位。</p>
+        <p class="sub">最新的在最上面。股本變動（分割、減資）前的總張數、平均張數與股價都已換算成現在的單位。</p>
       </div>
       <div class="card-tools"><button type="button" class="ghost" id="download">下載 CSV</button></div>
     </header>
@@ -118,10 +129,11 @@
   <footer class="foot" id="foot">
     <h2>資料與說明</h2>
     <ul>
-      <li><b>集保資料</b>：臺灣集中保管結算所「集保戶股權分散表」，依<a href="https://data.gov.tw/license" rel="noopener">政府資料開放授權條款－第 1 版</a>使用。集保結算所每週公布一次（資料日期多為週五，遇假日提前），本站每週末自動更新。集保官網只能查最近一年，本站從 <span id="first-date"></span> 起逐週保存，之後會一直累積下去。</li>
-      <li><b>收盤價</b>：臺灣證券交易所每日收盤行情，取集保資料日當天（或之前最近一個交易日）的收盤價。</li>
+      <li><b>集保資料</b>：臺灣集中保管結算所「集保戶股權分散表」，依<a href="https://data.gov.tw/license" rel="noopener">政府資料開放授權條款－第 1 版</a>使用。集保結算所每週公布一次（資料日期多為週五，遇假日提前），本站每週末自動更新，全部上市櫃股票逐週保存、一直累積下去。</li>
+      <li><b>一年歷史回補</b>：集保的整批開放資料只有最新一週，更早的週只能一檔一週地向集保官網查詢（最多回查約一年）。本站依集保人數由多到少排隊慢慢回補，還沒輪到的股票只有開始記錄以後的週。</li>
+      <li><b>收盤價</b>：臺灣證券交易所與證券櫃檯買賣中心的每日收盤行情，取集保資料日當天（或之前最近一個交易日）的收盤價。</li>
       <li id="split-note"></li>
-      <li><b>人數</b>是集保結算所以投資人歸戶後的人數。ETF 的大額持有人可能包含流動量提供者與法人，不一定是個人。</li>
+      <li><b>人數</b>是集保結算所以投資人歸戶後的人數。大額持有人可能包含法人、董監事，ETF 還有流動量提供者，不一定是個人。</li>
       <li>本站只整理公開資料，不構成任何投資建議；資料以集保結算所與證交所公告為準。</li>
       <li>原始資料與程式：<a id="repo-link" href="https://github.com/ZCWUB/00631l-holders" rel="noopener">GitHub</a></li>
     </ul>
